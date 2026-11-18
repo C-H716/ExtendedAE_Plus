@@ -13,7 +13,7 @@ import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.runtime.IJeiRuntime;
 import mezz.jei.common.Internal;
-import mezz.jei.common.input.MouseUtil;
+import mezz.jei.gui.input.MouseUtil;
 import mezz.jei.gui.bookmarks.IBookmark;
 import mezz.jei.gui.bookmarks.RecipeBookmark;
 import mezz.jei.gui.input.IRecipeFocusSource;
@@ -30,7 +30,7 @@ import java.util.Optional;
 
 import static com.extendedae_plus.util.Logger.EAP$LOGGER;
 
-/** 缓存当前世界的 JEI Runtime，所有入口均在运行时就绪后调用新版接口。 */
+/** 缓存当前世界的 JEI Runtime，供运行时就绪后的兼容入口使用。 */
 public final class JeiRuntimeProxy {
     private static volatile @Nullable IJeiRuntime runtime;
 

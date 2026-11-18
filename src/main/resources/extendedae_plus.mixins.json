@@ -43,6 +43,7 @@
     "extendedae.client.gui.GuiExPatternTerminalMixin",
     "jei.EncodePatternTransferHandlerMixin",
     "jei.BookmarkOverlayMixin",
+    "jei.accessor.BookmarkOverlayAccessor",
     "jei.EncodingHelperMixin",
     "jei.IngredientListRendererMixin",
     "minecraft.ModelBakeryMixin",

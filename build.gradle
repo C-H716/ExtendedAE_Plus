@@ -147,11 +147,6 @@ dependencies {
             modRuntimeOnly("mezz.jei:jei-${minecraft_version}-forge:${jei_version}") {
                 transitive = false
             }
-            // Loom 会移除 JEI 的嵌套 JAR，开发运行时显式加载其配置模组。
-            modRuntimeOnly("net.mezzdev.config:mezz_config-${minecraft_version}-forge:0.6.6") {
-                transitive = false
-            }
-            forgeRuntimeLibrary "net.mezzdev:deduplicating-runner:0.1.0"
             break
         case 'emi_jei':
             // EMI + JEI
@@ -159,10 +154,6 @@ dependencies {
             modRuntimeOnly("mezz.jei:jei-${minecraft_version}-forge:${jei_version}") {
                 transitive = false
             }
-            modRuntimeOnly("net.mezzdev.config:mezz_config-${minecraft_version}-forge:0.6.6") {
-                transitive = false
-            }
-            forgeRuntimeLibrary "net.mezzdev:deduplicating-runner:0.1.0"
             break
     }
     modImplementation "curse.maven:jade-324717:${jade_version}"
