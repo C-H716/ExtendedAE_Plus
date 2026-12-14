@@ -9,7 +9,8 @@
     "gtceu.ModularUIGuiContainerCloseMixin",
     "gtceu.SlotWidgetMixin",
     "compat.extendedae.ExPatternProviderPaginationCompatMixin",
-    "compat.gtlcore.GtlcoreJeiPatternStatusCompatMixin"
+    "compat.gtlcore.GtlcoreJeiPatternStatusCompatMixin",
+    "compat.gtlcore.GtlcoreJeiExtractionCompatMixin"
   ],
   "mixins": [
     "eaep.MatrixUploadUtilMixin",
