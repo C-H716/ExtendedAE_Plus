@@ -20,6 +20,7 @@ import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
@@ -55,13 +56,17 @@ public class RecipeFinderUtil {
         }
     }
 
+    private static <R> ResourceLocation getRecipeId(IRecipeLayoutDrawable<R> layout) {
+        return layout.getRecipeCategory().getRegistryName(layout.getRecipe());
+    }
+
     public static RecipeInfo getRecipeInfo(IRecipeLayoutDrawable<?> layout) {
         Recipe<?> recipe = layout.getRecipe() instanceof Recipe<?> direct ? direct : null;
         if (recipe == null) {
             var level = Minecraft.getInstance().level;
-            var sourceIds = layout.getSourceRecipeIds();
-            if (level == null || sourceIds.size() != 1) return null;
-            recipe = level.getRecipeManager().byKey(sourceIds.get(0)).orElse(null);
+            var recipeId = getRecipeId(layout);
+            if (level == null || recipeId == null) return null;
+            recipe = level.getRecipeManager().byKey(recipeId).orElse(null);
             if (recipe == null) return null;
         }
         return extractRecipeInfo(recipe, layout, RecipeTypes.CRAFTING.equals(layout.getRecipeCategory().getRecipeType()));
