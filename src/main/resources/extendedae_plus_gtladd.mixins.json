@@ -23,6 +23,7 @@
     "compat.extendedae.ContainerExPatternProviderPaginationCompatMixin",
     "compat.gtlcore.CraftingCpuSmartDoublingCompatMixin",
     "compat.gtlcore.TransfiniteCraftingSmartDoublingCompatMixin",
+    "compat.extendedae.PatternProviderLogicGtlcoreCircuitDispatchCompatMixin",
     "compat.gtlcore.GtlcorePatternIdentityCompatMixin",
     "compat.gtlcore.GtlcorePatternRelayCompatMixin",
     "compat.gtlcore.GtlcorePatternBufferCompatMixin"

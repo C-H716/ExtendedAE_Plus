@@ -121,3 +121,4 @@ tmp/
 othermods
 /doc/
 .gradle-user-home
+!libs/extendedae_plus-1.6.4.jar

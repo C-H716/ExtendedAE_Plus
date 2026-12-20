@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "package": "com.extendedae_plus.util.smartDoubling",
+  "compatibilityLevel": "JAVA_17",
+  "minVersion": "0.8",
+  "mixins": [
+    "GtlcoreCircuitBatchProviderCompatMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "priority": 1000
+}

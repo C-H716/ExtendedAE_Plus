@@ -11,6 +11,11 @@ base {
     archivesName = project.archives_name
 }
 
+def eapProjectDir = file('../ExtendedAE_Plus')
+def eapProperties = new Properties()
+new File(eapProjectDir, 'gradle.properties').withInputStream { eapProperties.load(it) }
+def eapJar = new File(projectDir, "libs/${eapProperties.getProperty('archives_name')}-${eapProperties.getProperty('mod_version')}.jar")
+
 sourceSets {
     main {
         resources {
@@ -24,6 +29,7 @@ loom {
 
     forge {
         mixinConfig 'extendedae_plus_gtladd.mixins.json'
+        mixinConfig 'extendedae_plus_eap.mixins.json'
     }
 
     runs {
@@ -117,9 +123,11 @@ dependencies {
 
     //exendedae前置
     modImplementation "curse.maven:glodium-957920:${glodium_version}"
-    //extendedAE
+    // ExtendedAE
     modImplementation "curse.maven:ex-pattern-provider-892005:7144417"
-    modImplementation fileTree(dir: 'libs', includes: ['*.jar'])
+    // GTLAdd 使用 libs 中与相邻 ExtendedAE_Plus 工程版本配置匹配的 remapJar 产物。
+    modImplementation files(eapJar)
+    modImplementation fileTree(dir: 'libs', includes: ['*.jar'], excludes: ['extendedae_plus-*.jar'])
 
     //ae2
     modImplementation "appeng:appliedenergistics2-forge:${ae2_version}"
