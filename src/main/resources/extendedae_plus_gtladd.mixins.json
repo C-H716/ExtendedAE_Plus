@@ -24,6 +24,7 @@
     "compat.gtlcore.CraftingCpuSmartDoublingCompatMixin",
     "compat.gtlcore.TransfiniteCraftingSmartDoublingCompatMixin",
     "compat.extendedae.PatternProviderLogicGtlcoreCircuitDispatchCompatMixin",
+    "compat.gtceu.MEPatternBufferScaledPatternCompatMixin",
     "compat.gtlcore.GtlcorePatternIdentityCompatMixin",
     "compat.gtlcore.GtlcorePatternRelayCompatMixin",
     "compat.gtlcore.GtlcorePatternBufferCompatMixin"

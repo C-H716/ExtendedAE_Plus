@@ -4,6 +4,7 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.stacks.KeyCounter;
 import appeng.crafting.execution.CraftingCpuLogic;
+import appeng.crafting.inv.ListCraftingInventory;
 import appeng.me.service.CraftingService;
 import com.bawnorton.mixinsquared.TargetHandler;
 import com.extendedae_plus_gtladd.util.EapScaledPatternCompat;
@@ -11,6 +12,8 @@ import com.extendedae_plus_gtladd.util.GtlcoreBatchDispatchContext;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
@@ -21,6 +24,7 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(value = CraftingCpuLogic.class, priority = 4000, remap = false)
 public abstract class CraftingCpuSmartDoublingCompatMixin {
+    @Shadow @Final private ListCraftingInventory inventory;
 
     private static final String GET_PROVIDERS =
             "Lappeng/me/service/CraftingService;getProviders(Lappeng/api/crafting/IPatternDetails;)"
@@ -60,7 +64,8 @@ public abstract class CraftingCpuSmartDoublingCompatMixin {
             IPatternDetails pattern,
             KeyCounter[] inputs,
             Operation<Boolean> original) {
-        return GtlcoreBatchDispatchContext.call(pattern, () -> original.call(provider, pattern, inputs));
+        return GtlcoreBatchDispatchContext.call(pattern, inputs, inventory,
+                () -> original.call(provider, pattern, inputs));
     }
 
 }

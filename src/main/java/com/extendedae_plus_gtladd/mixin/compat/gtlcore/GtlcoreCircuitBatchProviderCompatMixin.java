@@ -1,4 +1,4 @@
-package com.extendedae_plus.util.smartDoubling;
+package com.extendedae_plus_gtladd.mixin.compat.gtlcore;
 
 import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEKey;
@@ -6,23 +6,27 @@ import appeng.api.stacks.KeyCounter;
 import appeng.api.util.IConfigManager;
 import appeng.helpers.patternprovider.PatternProviderTarget;
 import com.extendedae_plus.api.config.SmartDoublingMode;
+import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets;
 import com.extendedae_plus.util.smartDoubling.ProviderBatchTargets.Dispatch;
 import com.extendedae_plus_gtladd.util.GtlcoreBatchDispatchContext;
-import com.extendedae_plus_gtladd.util.GtlcoreProgrammedCircuitBatchCompat;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 按 GTLCore 实际预留数量规划含编程电路的完整批次。 */
+/** 用 GTLCore 实际交给当前方向的材料规划库存写入。 */
 @Mixin(value = ProviderBatchTargets.class, remap = false)
 public abstract class GtlcoreCircuitBatchProviderCompatMixin {
+    @Unique private static final Method EAP_ACTUAL_INPUT_PLANNER = eap$findActualInputPlanner();
 
     @Inject(method = "prepare", at = @At("HEAD"), cancellable = true, require = 0)
     private static void eap$planGtlcoreActualBatch(
@@ -33,10 +37,9 @@ public abstract class GtlcoreCircuitBatchProviderCompatMixin {
             KeyCounter[] held,
             PatternProviderTarget adapter,
             CallbackInfoReturnable<Dispatch> cir) {
-        if (!GtlcoreBatchDispatchContext.isDispatching(pattern)
-                || !GtlcoreProgrammedCircuitBatchCompat.hasGtlcoreBatchedCircuitInput(pattern, held)
+        if (!GtlcoreBatchDispatchContext.needsActualInputs(pattern, held)
                 || SmartDoublingMode.get(settings) != SmartDoublingMode.MACHINE_AWARE
-                || !(provider.getLevel() instanceof ServerLevel level)) {
+                || !(provider.getLevel() instanceof ServerLevel)) {
             return;
         }
 
@@ -46,24 +49,39 @@ public abstract class GtlcoreCircuitBatchProviderCompatMixin {
             return;
         }
 
-        var materials = ProcessingBatchData.Materials.of(actual);
-        var target = ProviderBatchTargets.Target.find(
-                level, provider.getBlockPos().relative(side), side.getOpposite());
-        if (target == null) {
-            cir.setReturnValue(Dispatch.REJECTED);
+        if (EAP_ACTUAL_INPUT_PLANNER == null) {
+            // 旧版 EAP 由 AE2 使用相同的实际输入执行目标检查与剩余材料重试。
+            cir.setReturnValue(null);
             return;
         }
 
-        var access = target.access(materials, () -> adapter);
-        if (access == null) {
-            cir.setReturnValue(target.isCurrent() ? null : Dispatch.REJECTED);
-            return;
+        try {
+            cir.setReturnValue((Dispatch) EAP_ACTUAL_INPUT_PLANNER.invoke(null, provider, settings, side, actual, adapter));
+        } catch (IllegalAccessException exception) {
+            throw new IllegalStateException("无法调用 ExtendedAE Plus 批次派发 API", exception);
+        } catch (InvocationTargetException exception) {
+            Throwable cause = exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("ExtendedAE Plus 批次派发规划失败", cause);
         }
-
-        var plan = access.layout(materials).plan(1, target::isCurrent);
-        cir.setReturnValue(target.isCurrent() ? plan : Dispatch.REJECTED);
     }
 
+    @Unique
+    private static Method eap$findActualInputPlanner() {
+        try {
+            return ProviderBatchTargets.class.getMethod("prepareActualInputs", BlockEntity.class,
+                    IConfigManager.class, Direction.class, Map.class, PatternProviderTarget.class);
+        } catch (NoSuchMethodException legacyApi) {
+            return null;
+        }
+    }
+
+    @Unique
     private static Map<AEKey, Long> eap$aggregateHeld(KeyCounter[] held) {
         Map<AEKey, Long> amounts = new LinkedHashMap<>();
         if (held == null) {
@@ -79,9 +97,6 @@ public abstract class GtlcoreCircuitBatchProviderCompatMixin {
                     long amount = entry.getLongValue();
                     if (amount <= 0) {
                         continue;
-                    }
-                    if (!ProcessingBatchData.supports(key)) {
-                        return null;
                     }
                     amounts.merge(key, amount, Math::addExact);
                 }

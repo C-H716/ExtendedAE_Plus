@@ -1,112 +1,64 @@
 package com.extendedae_plus_gtladd.util;
 
-import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEItemKey;
-import appeng.api.stacks.AEKey;
 import appeng.api.stacks.KeyCounter;
-import net.minecraft.core.registries.BuiltInRegistries;
+import com.gregtechceu.gtceu.api.capability.recipe.IO;
+import com.gregtechceu.gtceu.api.machine.MetaMachine;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import org.gtlcore.gtlcore.api.machine.trait.NotifiableCircuitItemStackHandler;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-
-/** 检查 GTLCore 仅按样板定义数量提取编程电路、其余输入按批次放大的差异。 */
+/** 使用 GTLCore 输入总线中已配置的电路满足同配置的样板输入。 */
 public final class GtlcoreProgrammedCircuitBatchCompat {
-
-    private static final String PROGRAMMED_CIRCUIT_ID = "gtceu:programmed_circuit";
-
     private GtlcoreProgrammedCircuitBatchCompat() {
     }
 
-    public static boolean hasGtlcoreBatchedCircuitInput(IPatternDetails pattern, KeyCounter[] held) {
-        Map<AEKey, Long> expected = new HashMap<>();
-        Set<AEKey> circuitKeys = new HashSet<>();
-        for (var input : pattern.getInputs()) {
-            if (input == null || input.getMultiplier() <= 0) {
-                continue;
-            }
-            var possibleInputs = input.getPossibleInputs();
-            if (possibleInputs == null) {
-                continue;
-            }
-            for (var possible : possibleInputs) {
-                if (possible == null || possible.amount() <= 0) {
-                    continue;
-                }
-
-                AEKey key = possible.what();
-                long amount = multiplySaturated(possible.amount(), input.getMultiplier());
-                if (amount > 0) {
-                    expected.merge(key, amount,
-                            GtlcoreProgrammedCircuitBatchCompat::addSaturated);
-                    if (isProgrammedCircuit(key)) {
-                        circuitKeys.add(key);
-                    }
+    public static @Nullable Inputs useConfiguredCircuit(BlockEntity provider, Direction side, KeyCounter[] held) {
+        var level = provider.getLevel();
+        var pos = provider.getBlockPos().relative(side);
+        if (level == null || !level.hasChunkAt(pos)) {
+            return null;
+        }
+        var machine = MetaMachine.getMachine(level, pos);
+        if (machine == null) {
+            return null;
+        }
+        for (var trait : machine.getTraits()) {
+            if (trait instanceof NotifiableCircuitItemStackHandler circuit && circuit.getHandlerIO() == IO.IN) {
+                var configured = circuit.getStackInSlot(0);
+                var key = AEItemKey.of(configured);
+                if (key != null) {
+                    var inputs = separate(held, key, configured.getCount());
+                    if (inputs != null) return inputs;
                 }
             }
         }
-        if (circuitKeys.isEmpty()) {
-            return false;
-        }
+        return null;
+    }
 
-        Map<AEKey, Long> actual = aggregateHeld(held);
-        boolean circuitMatchesSinglePattern = false;
-        for (AEKey circuit : circuitKeys) {
-            long required = expected.getOrDefault(circuit, 0L);
-            if (required > 0 && actual.getOrDefault(circuit, 0L) == required) {
-                circuitMatchesSinglePattern = true;
-                break;
+    private static @Nullable Inputs separate(KeyCounter[] held, AEItemKey key, long configured) {
+        long needed = 0;
+        for (var counter : held) {
+            long amount = counter.get(key);
+            if (amount < 0 || amount > configured - needed) return null;
+            needed += amount;
+        }
+        if (needed == 0) return null;
+
+        // 专用槽按配置匹配非消耗输入，常规库存只接收本次需要实际写入的材料。
+        var transported = held.clone();
+        for (int i = 0; i < transported.length; i++) {
+            if (held[i].get(key) > 0) {
+                transported[i] = new KeyCounter();
+                transported[i].addAll(held[i]);
+                transported[i].remove(key);
             }
         }
-        if (!circuitMatchesSinglePattern) {
-            return false;
-        }
-
-        for (var entry : actual.entrySet()) {
-            if (!circuitKeys.contains(entry.getKey())
-                    && entry.getValue() > expected.getOrDefault(entry.getKey(), 0L)) {
-                return true;
-            }
-        }
-        return false;
+        var retained = new KeyCounter();
+        retained.add(key, needed);
+        return new Inputs(transported, retained);
     }
 
-    private static boolean isProgrammedCircuit(AEKey key) {
-        if (!(key instanceof AEItemKey itemKey)) {
-            return false;
-        }
-        var id = BuiltInRegistries.ITEM.getKey(itemKey.getItem());
-        return id != null && PROGRAMMED_CIRCUIT_ID.equals(id.toString());
-    }
-
-    private static Map<AEKey, Long> aggregateHeld(KeyCounter[] held) {
-        Map<AEKey, Long> amounts = new HashMap<>();
-        if (held == null) {
-            return amounts;
-        }
-        for (KeyCounter counter : held) {
-            if (counter == null) {
-                continue;
-            }
-            for (var entry : counter) {
-                if (entry.getLongValue() > 0) {
-                    amounts.merge(entry.getKey(), entry.getLongValue(),
-                            GtlcoreProgrammedCircuitBatchCompat::addSaturated);
-                }
-            }
-        }
-        return amounts;
-    }
-
-    private static long multiplySaturated(long left, long right) {
-        if (left <= 0 || right <= 0) {
-            return 0;
-        }
-        return left > Long.MAX_VALUE / right ? Long.MAX_VALUE : left * right;
-    }
-
-    private static long addSaturated(long left, long right) {
-        return left > Long.MAX_VALUE - right ? Long.MAX_VALUE : left + right;
-    }
+    public record Inputs(KeyCounter[] transported, KeyCounter retained) {}
 }
