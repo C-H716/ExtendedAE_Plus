@@ -7,61 +7,50 @@ import appeng.crafting.inv.ListCraftingInventory;
 import appeng.me.service.CraftingService;
 import com.extendedae_plus_gtladd.util.EapScaledPatternCompat;
 import com.extendedae_plus_gtladd.util.GtlcoreBatchDispatchContext;
+import com.extendedae_plus_gtladd.util.GtlcoreMachineBatchSelection;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.gtlcore.gtlcore.integration.ae2.crafting.transfinite.TransfiniteCraftingLogic;
-import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
-/**
- * 使 GTLCore 的 CPU 供应器查询兼容 EAEP 已缩放的合成批次。
- */
-@Mixin(value = TransfiniteCraftingLogic.class,
-        priority = 4000, remap = false)
+/** 接入 GTLCore 超限 CPU 的基础配方派发、取料前倍率选择和保留输入结算。 */
+@Mixin(value = TransfiniteCraftingLogic.class, priority = 4000, remap = false)
 public abstract class TransfiniteCraftingSmartDoublingCompatMixin {
     @Shadow @Final private ListCraftingInventory inventory;
 
-    @Unique private static final String GET_PROVIDERS =
-            "Lappeng/me/service/CraftingService;getProviders(Lappeng/api/crafting/IPatternDetails;)"
-                    + "Ljava/lang/Iterable;";
-    @Unique private static final String PUSH_PATTERN =
-            "Lappeng/api/networking/crafting/ICraftingProvider;pushPattern"
-                    + "(Lappeng/api/crafting/IPatternDetails;[Lappeng/api/stacks/KeyCounter;)Z";
-
-    /**
-     * 不带描述符，只按方法名匹配：fix6 及更早的签名末尾多一个
-     * CraftingDispatchPerformanceLogger.Metrics 参数，fix7 起该参数被移除，
-     * 写死描述符会让注解处理器在另一个版本上报找不到目标方法。
-     */
     @Unique private static final String EXECUTE_CRAFTING = "executeCrafting";
 
-    @WrapOperation(
-            method = EXECUTE_CRAFTING,
-            at = @At(value = "INVOKE", target = GET_PROVIDERS, remap = false),
-            require = 0
-    )
+    @WrapOperation(method = EXECUTE_CRAFTING, at = @At(value = "INVOKE",
+            target = "Lappeng/me/service/CraftingService;getProviders(Lappeng/api/crafting/IPatternDetails;)Ljava/lang/Iterable;"))
     private Iterable<ICraftingProvider> eap$useOriginalPatternForProviderLookup(
-            CraftingService craftingService,
-            IPatternDetails pattern,
-            Operation<Iterable<ICraftingProvider>> original) {
-        return original.call(craftingService, EapScaledPatternCompat.unwrap(pattern));
+            CraftingService service, IPatternDetails pattern, Operation<Iterable<ICraftingProvider>> original) {
+        return original.call(service, EapScaledPatternCompat.unwrap(pattern));
     }
 
-    @WrapOperation(
-            method = EXECUTE_CRAFTING,
-            at = @At(value = "INVOKE", target = PUSH_PATTERN, remap = false),
-            require = 0
-    )
+    @WrapOperation(method = EXECUTE_CRAFTING, at = @At(value = "INVOKE",
+            target = "Lorg/gtlcore/gtlcore/integration/ae2/crafting/CraftingPatternAutoExpand;canAutoExpand(ZLappeng/api/networking/crafting/ICraftingProvider;)Z"))
+    private boolean eap$enableMachineBatch(boolean processing, ICraftingProvider provider, Operation<Boolean> original) {
+        return GtlcoreMachineBatchSelection.enabled(processing, provider) || original.call(processing, provider);
+    }
+
+    @WrapOperation(method = EXECUTE_CRAFTING, at = @At(value = "INVOKE",
+            target = "Lorg/gtlcore/gtlcore/integration/ae2/crafting/CraftingPatternAutoExpand;getOperations(ZLappeng/api/networking/crafting/ICraftingProvider;Lappeng/api/crafting/IPatternDetails;J)J"))
+    private long eap$selectMachineBatch(boolean processing, ICraftingProvider provider, IPatternDetails pattern,
+            long requested, Operation<Long> original) {
+        if (GtlcoreMachineBatchSelection.enabled(processing, provider) && GtlcoreMachineBatchSelection.handles(pattern)) {
+            return GtlcoreMachineBatchSelection.operations(provider, pattern, requested, inventory);
+        }
+        return original.call(processing, provider, pattern, requested);
+    }
+
+    @WrapOperation(method = EXECUTE_CRAFTING, at = @At(value = "INVOKE",
+            target = "Lappeng/api/networking/crafting/ICraftingProvider;pushPattern(Lappeng/api/crafting/IPatternDetails;[Lappeng/api/stacks/KeyCounter;)Z"))
     private boolean eap$dispatchWithGtlcorePatternContext(
-            ICraftingProvider provider,
-            IPatternDetails pattern,
-            KeyCounter[] inputs,
-            Operation<Boolean> original) {
-        return GtlcoreBatchDispatchContext.call(pattern, inputs, inventory,
-                () -> original.call(provider, pattern, inputs));
+            ICraftingProvider provider, IPatternDetails pattern, KeyCounter[] inputs, Operation<Boolean> original) {
+        return GtlcoreBatchDispatchContext.call(pattern, inventory, () -> original.call(provider, pattern, inputs));
     }
-
 }
