@@ -1,0 +1,79 @@
+name: Build
+
+on:
+  push:
+    paths-ignore:
+      - '.github/workflows/**'
+      - 'gradle/wrapper/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '*.md'
+  pull_request:
+    paths-ignore:
+      - '.github/workflows/**'
+      - 'gradle/wrapper/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '*.md'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build artifact
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+
+      - name: Setup Gradle 8.14
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Read build metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          mod_version="$(sed -n 's/^mod_version[[:space:]]*=[[:space:]]*//p' gradle.properties | head -n1 | tr -d '[:space:]')"
+          if [[ -z "${mod_version}" ]]; then
+            echo "::error::gradle.properties 缺少 mod_version。"
+            exit 1
+          fi
+          echo "mod_version=${mod_version}" >> "${GITHUB_OUTPUT}"
+          echo "artifact_path=build/libs/extendedae_plus_gtladd-${mod_version}.jar" >> "${GITHUB_OUTPUT}"
+
+      - name: Validate libs compile dependencies
+        run: |
+          set -euo pipefail
+          # 按 build.gradle 引用的 dev: 坐标动态校验 libs 本地 jar；
+          # 各历史版本标签收录的依赖集合不同，固定清单不适用于旧标签构建。
+          if [[ ! -d libs ]]; then
+            echo "::error::libs/ 目录不存在。"
+            exit 1
+          fi
+          while IFS= read -r coord; do
+            name="${coord#dev:}"
+            if [[ ! -s "libs/${name}.jar" ]]; then
+              echo "::error::libs/ 缺少 build.gradle 所需的编译依赖 ${name}.jar。"
+              exit 1
+            fi
+          done < <(grep -oE 'dev:[A-Za-z0-9._+-]+' build.gradle | sort -u)
+
+      - name: Build with Gradle
+        run: gradle --no-daemon build
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtladd-${{ github.sha }}
+          path: ${{ steps.meta.outputs.artifact_path }}
+          if-no-files-found: error
+          retention-days: 7

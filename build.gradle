@@ -11,10 +11,22 @@ base {
     archivesName = project.archives_name
 }
 
+// ExtendedAE Plus 依赖 jar 优先取自相邻 ExtendedAE_Plus 工程的 remapJar 产物配置；
+// 相邻工程不存在时（例如 CI 环境），回退为 libs 中已提交的 extendedae_plus jar，且要求恰好匹配一个。
 def eapProjectDir = file('../ExtendedAE_Plus')
-def eapProperties = new Properties()
-new File(eapProjectDir, 'gradle.properties').withInputStream { eapProperties.load(it) }
-def eapJar = new File(projectDir, "libs/${eapProperties.getProperty('archives_name')}-${eapProperties.getProperty('mod_version')}.jar")
+def eapPropertiesFile = new File(eapProjectDir, 'gradle.properties')
+def eapJar
+if (eapPropertiesFile.exists()) {
+    def eapProperties = new Properties()
+    eapPropertiesFile.withInputStream { eapProperties.load(it) }
+    eapJar = new File(projectDir, "libs/${eapProperties.getProperty('archives_name')}-${eapProperties.getProperty('mod_version')}.jar")
+} else {
+    def eapCandidates = fileTree(dir: 'libs', include: 'extendedae_plus-*.jar').files
+    if (eapCandidates.size() != 1) {
+        throw new GradleException("相邻 ExtendedAE_Plus 工程不存在，且 libs/ 中须恰好包含一个 extendedae_plus jar（当前匹配 ${eapCandidates.size()} 个）。")
+    }
+    eapJar = eapCandidates.first()
+}
 
 sourceSets {
     main {
