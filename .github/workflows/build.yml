@@ -53,20 +53,27 @@ jobs:
       - name: Validate libs compile dependencies
         run: |
           set -euo pipefail
-          # 按 build.gradle 引用的 dev: 坐标动态校验 libs 本地 jar；
+          # 按 build.gradle 实际引用的 dev: 坐标与 files() 本地 jar 动态校验；
           # 各历史版本标签收录的依赖集合不同，固定清单不适用于旧标签构建。
           if [[ ! -d libs ]]; then
             echo "::error::libs/ 目录不存在。"
             exit 1
           fi
-          while IFS= read -r coord; do
-            name="${coord#dev:}"
+          active_gradle="$(grep -vE '^[[:space:]]*//' build.gradle)"
+          while IFS= read -r name; do
             if [[ ! -s "libs/${name}.jar" ]]; then
               echo "::error::libs/ 缺少 build.gradle 所需的编译依赖 ${name}.jar。"
               exit 1
             fi
-          done < <(grep -oE 'dev:[A-Za-z0-9._+-]+' build.gradle | sort -u)
-
+          done < <(printf '%s\n' "${active_gradle}" | grep -oE 'dev:[A-Za-z0-9._+-]+' | sed 's/^dev://' | sort -u)
+          while IFS= read -r ref; do
+            base="$(basename "${ref}")"
+            if [[ -e "${ref}" ]] || compgen -G "libs/*${base}" >/dev/null; then
+              continue
+            fi
+            echo "::error::build.gradle 引用的本地依赖 ${ref} 在 libs/ 中不存在。"
+            exit 1
+          done < <(printf '%s\n' "${active_gradle}" | grep -oE "files\('[^']+\.jar'\)" | sed -E "s/^files\('//; s/'\)$//")
       - name: Build with Gradle
         run: gradle --no-daemon build
 

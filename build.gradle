@@ -19,7 +19,12 @@ def eapJar
 if (eapPropertiesFile.exists()) {
     def eapProperties = new Properties()
     eapPropertiesFile.withInputStream { eapProperties.load(it) }
-    eapJar = new File(projectDir, "libs/${eapProperties.getProperty('archives_name')}-${eapProperties.getProperty('mod_version')}.jar")
+    def configuredJar = new File(projectDir, "libs/${eapProperties.getProperty('archives_name')}-${eapProperties.getProperty('mod_version')}.jar")
+    def datedJar = new File(projectDir, "libs/${eapProperties.getProperty('archives_name')}-${eapProperties.getProperty('mod_version')}-0102.jar")
+    eapJar = configuredJar.exists() ? configuredJar : datedJar
+    if (!eapJar.exists()) {
+        throw new GradleException("libs/ 中缺少 ExtendedAE Plus 依赖 jar：均不存在 ${configuredJar.name} 与 ${datedJar.name}。")
+    }
 } else {
     def eapCandidates = fileTree(dir: 'libs', include: 'extendedae_plus-*.jar').files
     if (eapCandidates.size() != 1) {
