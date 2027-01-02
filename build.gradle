@@ -16,7 +16,10 @@ base {
 def eapProjectDir = file('../ExtendedAE_Plus')
 def eapPropertiesFile = new File(eapProjectDir, 'gradle.properties')
 def eapJar
-if (eapPropertiesFile.exists()) {
+// 仓库目录与相邻工程同名时（如 CI 中仓库检出目录即为 ExtendedAE_Plus），
+// 相对路径 ../ExtendedAE_Plus 会解析到本工程自身；此时按相邻工程不存在处理，
+// 避免把本工程的 gradle.properties 误读为相邻工程的版本配置。
+if (eapPropertiesFile.exists() && eapPropertiesFile.canonicalFile != file('gradle.properties').canonicalFile) {
     def eapProperties = new Properties()
     eapPropertiesFile.withInputStream { eapProperties.load(it) }
     def configuredJar = new File(projectDir, "libs/${eapProperties.getProperty('archives_name')}-${eapProperties.getProperty('mod_version')}.jar")
