@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的版本标签，例如 1.6.4-0102-jei-15.49.0.188'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build release artifact
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_path: ${{ steps.meta.outputs.artifact_path }}
+      mod_version: ${{ steps.meta.outputs.mod_version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Read release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mod_version="$(sed -n 's/^mod_version[[:space:]]*=[[:space:]]*//p' gradle.properties | head -n1 | tr -d '[:space:]')"
+          release_tag="${INPUT_TAG:-${REF_NAME}}"
+          if [[ -z "${mod_version}" || -z "${release_tag}" ]]; then
+            echo "::error::无法从 gradle.properties 或工作流输入中读取版本标签。"
+            exit 1
+          fi
+          if [[ "${release_tag}" != "${mod_version}" ]]; then
+            echo "::error::标签 ${release_tag} 与 gradle.properties 中的版本 ${mod_version} 不一致。"
+            exit 1
+          fi
+          artifact_path="build/libs/extendedae_plus-${mod_version}.jar"
+          echo "mod_version=${mod_version}" >> "${GITHUB_OUTPUT}"
+          echo "release_tag=${release_tag}" >> "${GITHUB_OUTPUT}"
+          echo "artifact_path=${artifact_path}" >> "${GITHUB_OUTPUT}"
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+
+      - name: Setup Gradle 8.14
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Build with Gradle
+        run: gradle --no-daemon build
+
+      - name: Validate release artifact
+        env:
+          ARTIFACT_PATH: ${{ steps.meta.outputs.artifact_path }}
+        run: test -s "${ARTIFACT_PATH}"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eap-jei-release
+          path: ${{ steps.meta.outputs.artifact_path }}
+          if-no-files-found: error
+          retention-days: 3
+
+  create-release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out release history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.release_tag }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: eap-jei-release
+
+      - name: Generate release notes with changelog and commit authors
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          previous_tag="$(git describe --tags --abbrev=0 --match '[0-9]*' "${RELEASE_TAG}^" 2>/dev/null || true)"
+          if [[ -n "${previous_tag}" ]]; then
+            commit_range="${previous_tag}..${RELEASE_TAG}"
+          else
+            commit_range="${RELEASE_TAG}"
+          fi
+
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          changelog_file="${RUNNER_TEMP}/release-changelog.md"
+          changelog_content=""
+          if [[ -f CHANGELOG.md ]]; then
+            changelog_content="$(awk -v heading="## [${RELEASE_TAG}]" '
+              $0 == heading { found = 1; next }
+              found && /^## / { exit }
+              found { print; if ($0 ~ /[^[:space:]]/) content = 1 }
+              END { if (!found || !content) exit 1 }
+            ' CHANGELOG.md || true)"
+          fi
+
+          {
+            if [[ -n "${changelog_content}" ]]; then
+              printf '%s\n\n' "${changelog_content}"
+            fi
+            echo "## What's Changed"
+            echo
+            while IFS=$'\t' read -r commit_sha author_name subject; do
+              [[ -n "${commit_sha}" ]] || continue
+              author_login="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${commit_sha}" --jq '.author.login // empty' 2>/dev/null || true)"
+              if [[ -n "${author_login}" ]]; then
+                author="@${author_login}"
+              else
+                author="${author_name}"
+              fi
+              short_sha="${commit_sha:0:7}"
+              printf '* %s（%s）[%s](https://github.com/%s/commit/%s)\n' \
+                "${subject}" "${author}" "${short_sha}" "${GITHUB_REPOSITORY}" "${commit_sha}"
+            done < <(git log --reverse --format='%H%x09%an%x09%s' "${commit_range}")
+            echo
+            if [[ -n "${previous_tag}" ]]; then
+              printf '**完整变更记录**：https://github.com/%s/compare/%s...%s\n' \
+                "${GITHUB_REPOSITORY}" "${previous_tag}" "${RELEASE_TAG}"
+            else
+              printf '**完整变更记录**：https://github.com/%s/commits/%s\n' \
+                "${GITHUB_REPOSITORY}" "${RELEASE_TAG}"
+            fi
+          } > "${notes_file}"
+          echo "RELEASE_NOTES_FILE=${notes_file}" >> "${GITHUB_ENV}"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          MOD_VERSION: ${{ needs.build.outputs.mod_version }}
+        run: |
+          set -euo pipefail
+          release_title="ExtendedAE Plus ${MOD_VERSION}"
+          artifact="extendedae_plus-${MOD_VERSION}.jar"
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${release_title}" \
+              --notes-file "${RELEASE_NOTES_FILE}"
+            gh release upload "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --clobber \
+              "${artifact}"
+          else
+            gh release create "${RELEASE_TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "${release_title}" \
+              --notes-file "${RELEASE_NOTES_FILE}" \
+              "${artifact}"
+          fi
