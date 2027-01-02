@@ -8,6 +8,8 @@ import org.gtlcore.gtlcore.integration.ae2.patternrelay.PatternRelayPart;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.util.Map;
+
 /**
  * 使用原始样板身份进行中继路由查询，同时将缩放包装器传给选中的供应器。
  */
@@ -20,7 +22,7 @@ public abstract class GtlcorePatternRelayCompatMixin {
             require = 0
     )
     private Object eap$useOriginalPatternForRouteLookup(
-            java.util.Map<?, ?> routes,
+            Map<?, ?> routes,
             Object pattern,
             Operation<Object> original) {
         if (pattern instanceof IPatternDetails details) {
