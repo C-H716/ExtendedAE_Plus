@@ -55,5 +55,12 @@ versionRange = "[2.0.0-alpha,)"
 ordering = "NONE"
 side = "BOTH"
 
+[[dependencies.extendedae_plus]]
+modId = "extendedae_plus_gtladd"
+mandatory = false
+versionRange = "[1.0.9,)"
+ordering = "AFTER"
+side = "BOTH"
+
 [[mixins]]
 config = "extendedae_plus.mixins.json"
